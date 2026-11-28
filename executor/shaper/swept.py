@@ -65,8 +65,9 @@ def tool_make_curve(executor, args: dict):
 
 @tool("make_pipe", category="swept",
       description=("Sweep `base` (a face, a sketch or a wire) along `path` (a make_polyline / "
-                   "make_curve result or another wire or edge). The base should sit at the "
-                   "start of the path, across it."),
+                   "make_curve result, another wire or edge, or a sketch: its drawn lines and "
+                   "arcs, joined end to end into one wire, construction curves left out). "
+                   "The base should sit at the start of the path, across it."),
       schema={"type": "object", "properties": {
           "base": {"type": "string"}, "path": {"type": "string"}},
           "required": ["base", "path"]})
@@ -79,12 +80,40 @@ def tool_make_pipe(executor, args: dict):
     _kind_not(executor, args["base"], ("solid",), "sweep a face, a sketch or a wire")
     _kind_not(executor, args["path"], ("solid", "face"), "a path is a wire or an edge")
     sels, refs = _base_selections(executor, args.get("base"))
+    st = state(executor)
+    if args["path"] in st.sketches:
+        edges = _sketch_path_edges(st, args["path"])
+        name = new_name(executor, "pipe")
+        wire = f"{name}_path"
+        code = (f"{wire} = model.addWire(shaper_doc, [{', '.join(edges)}])\n"
+                f"{name} = model.addPipe(shaper_doc, [{', '.join(sels)}], {wire}.result())")
+        return _build(executor, name, "addPipe", code, refs + [args["path"]], "solid",
+                      helpers=(wire,))
     path, prefs = _operands(executor, [args.get("path")], "path")
     if len(path) != 1:
         raise ValueError(f"{args.get('path')!r} has {len(path)} results; a path is one wire")
     name = new_name(executor, "pipe")
     code = f"{name} = model.addPipe(shaper_doc, [{', '.join(sels)}], {path[0]})"
     return _build(executor, name, "addPipe", code, refs + prefs, "solid")
+
+
+def _sketch_path_edges(st, sketch: str) -> list:
+    """The drawn curves of `sketch` as EDGE selections, for a wire along them."""
+    if st.editing == sketch:
+        raise ValueError(f"{sketch} is still being edited: call close_sketch on it first")
+    out = []
+    for ent in st.sketches[sketch].entities.values():
+        if ent.construction or ent.type == "point":
+            continue
+        feat = ent.api.feature()
+        names = [r.data().name() for r in feat.results()
+                 if r.shape() is not None and r.shape().isEdge()]
+        if names:
+            out.append(f'model.selection("EDGE", "{sketch}/{names[0]}")')
+    if not out:
+        raise ValueError(f"{sketch} has no drawn lines or arcs to sweep along "
+                         "(construction curves are left out)")
+    return out
 
 
 @tool("make_loft", category="swept",

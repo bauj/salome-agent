@@ -179,6 +179,88 @@ def test_pipe_loft_and_filling(agent_client):
     assert fill["faces"] == 1 and fill["area"] > 400
 
 
+def test_pipe_along_a_sketch_path(agent_client):
+    # path: line, quarter arc of radius 30, line; the construction line is left out
+    path = _sketch(agent_client, "XOZ")
+    _ok(agent_client, "sketch_add", sketch=path, entities=[
+        {"id": "L1", "type": "line", "start": [0, 0], "end": [40, 0]},
+        {"id": "A", "type": "arc", "center": [40, -30], "start": [40, 0], "end": [70, -30],
+         "reversed": True},
+        {"id": "L2", "type": "line", "start": [70, -30], "end": [70, -60]},
+        {"id": "X", "type": "line", "start": [0, 10], "end": [70, 10], "construction": True}])
+    r = _call(agent_client, "make_pipe", base=path, path=path)
+    assert r["ok"] is False
+    _ok(agent_client, "close_sketch", sketch=path)
+    base = _ok(agent_client, "create_sketch", plane="YOZ")["sketch"]
+    _ok(agent_client, "sketch_add", sketch=base, entities=[
+        {"id": "C", "type": "circle", "center": [0, 0], "radius": 5}])
+    _ok(agent_client, "close_sketch", sketch=base)
+    pipe = _ok(agent_client, "make_pipe", base=base, path=path)["measure"]
+    length = 40 + math.pi * 30 / 2 + 30
+    assert pipe["valid"] is True
+    assert pipe["volume"] == pytest.approx(math.pi * 25 * length, rel=1e-4)
+    assert pipe["bbox"][1] == pytest.approx(75, abs=1e-3)
+    assert pipe["bbox"][4] == pytest.approx(-60, abs=1e-3)
+
+
+def test_result_py_rebuilds_a_pipe_along_a_sketch_path(agent_client, tmp_path):
+    import re
+    import subprocess
+
+    from salome_agent.nodes.assembler import assemble
+
+    from .conftest import _salome_subprocess_env
+
+    calls = []
+
+    def call(name, **args):
+        r = _ok(agent_client, name, **args)
+        calls.append({"tool": name, "tool_args": args, "records": r["records"]})
+        return r
+
+    path = call("create_sketch", plane="XOZ")["sketch"]
+    call("sketch_add", sketch=path, entities=[
+        {"id": "L1", "type": "line", "start": [0, 0], "end": [40, 0]},
+        {"id": "A", "type": "arc", "center": [40, -30], "start": [40, 0], "end": [70, -30],
+         "reversed": True}])
+    call("close_sketch", sketch=path)
+    base = call("create_sketch", plane="YOZ")["sketch"]
+    call("sketch_add", sketch=base, entities=[
+        {"id": "C", "type": "circle", "center": [0, 0], "radius": 5}])
+    call("close_sketch", sketch=base)
+    pipe = call("make_pipe", base=base, path=path)
+    live = pipe["measure"]["volume"]
+    log = [rec for c_ in calls for rec in c_["records"]]
+    script = assemble({"stages": {0: {"module": "shaper", "status": "ok", "script": None,
+                                      "result_names": [pipe["name"]], "call_log": log,
+                                      "calls": calls}},
+                       "run_id": "t", "user_request": "pipe", "plan": []})
+    script += ("from GeomAlgoAPI import GeomAlgoAPI_ShapeTools as _T\n"
+               f"print('VOLUME', _T.volume({pipe['name']}.feature().firstResult().shape()))\n")
+    out_py = tmp_path / "result.py"
+    out_py.write_text(script)
+    out = subprocess.run([f"{SALOME_ROOT}/salome", "shell", "--", "python3", str(out_py)],
+                         env=_salome_subprocess_env(), capture_output=True, text=True,
+                         timeout=240)
+    m = re.search(r"VOLUME ([0-9.eE+-]+)", out.stdout)
+    assert m, out.stdout[-2000:] + out.stderr[-2000:]
+    assert float(m.group(1)) == pytest.approx(live, abs=1e-3)
+    assert live == pytest.approx(math.pi * 25 * (40 + math.pi * 15), rel=1e-4)
+
+
+def test_pipe_along_a_sketch_of_construction_only_is_refused(agent_client):
+    path = _sketch(agent_client, "XOZ")
+    _ok(agent_client, "sketch_add", sketch=path, entities=[
+        {"id": "X", "type": "line", "start": [0, 0], "end": [50, 0], "construction": True}])
+    _ok(agent_client, "close_sketch", sketch=path)
+    base = _sketch(agent_client, "YOZ")
+    _ok(agent_client, "sketch_add", sketch=base, entities=[
+        {"id": "C", "type": "circle", "center": [0, 0], "radius": 5}])
+    _ok(agent_client, "close_sketch", sketch=base)
+    r = _call(agent_client, "make_pipe", base=base, path=path)
+    assert r["ok"] is False and "no drawn lines or arcs" in r["error"]
+
+
 def test_result_py_rebuilds_new_sketch_entities(agent_client, tmp_path):
     import re
     import subprocess
