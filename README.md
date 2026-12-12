@@ -1,12 +1,12 @@
 # salome-agent
 
-The core of [SALOME Agent](https://github.com/bauj/salome-agent-gui): it turns a request in plain
+The core of [SALOME Agent](https://github.com/SalomePlatform/salome-agent-gui): it turns a request in plain
 words, or a picture, into SALOME geometry and meshes, plus a standalone `result.py` that rebuilds
 them.
 
 There are two ways to use it:
 
-- **In the SALOME window:** install [salome-agent-gui](https://github.com/bauj/salome-agent-gui),
+- **In the SALOME window:** install [salome-agent-gui](https://github.com/SalomePlatform/salome-agent-gui),
   which includes this engine and adds a chat window. Most users want this.
 - **From the command line:** use this repo directly, against a headless SALOME with no window, or
   against one already open with the plugin. This suits scripts, batch runs and automation.
@@ -42,7 +42,7 @@ You need:
 **1. Install**
 
 ```bash
-git clone https://github.com/bauj/salome-agent.git
+git clone https://github.com/SalomePlatform/salome-agent.git
 cd salome-agent
 python3 -m venv .venv
 source .venv/bin/activate
@@ -64,7 +64,7 @@ scripts/start-headless-server.sh
 ```
 
 Prefer to watch it build? Open SALOME with the
-[salome-agent-gui](https://github.com/bauj/salome-agent-gui) plugin instead and click
+[salome-agent-gui](https://github.com/SalomePlatform/salome-agent-gui) plugin instead and click
 **Tools > Plugins > AI tools > SALOME agent**: the command line then drives that window.
 
 **4. Run a request,** from the repo root, where `config.json` is:
